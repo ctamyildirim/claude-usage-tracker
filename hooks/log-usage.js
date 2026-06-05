@@ -31,25 +31,56 @@ function readStage() {
   }
 }
 
+const CONTEXT_WINDOW = {
+  'claude-opus-4-6':           200_000,
+  'claude-sonnet-4-6':         200_000,
+  'claude-sonnet-4-5':         200_000,
+  'claude-haiku-4-5':          200_000,
+  'claude-haiku-4-5-20251001': 200_000,
+};
+const DEFAULT_CONTEXT_WINDOW = 200_000;
+
 function sumTokensFromTranscript(transcriptPath) {
   if (!transcriptPath) return null;
   try {
     const content = fs.readFileSync(transcriptPath, 'utf8');
     const lines = content.split('\n').filter(Boolean);
+    let inputTokens = 0;
     let outputTokens = 0;
+    let cacheReadTokens = 0;
     let cacheWriteTokens = 0;
     let model = null;
+    let lastContextSize = 0;
+    const branches = new Set();
+    const toolCounts = {};
     for (const line of lines) {
       try {
         const entry = JSON.parse(line);
         if (entry.type === 'assistant' && entry.message?.usage) {
-          outputTokens += entry.message.usage.output_tokens || 0;
-          cacheWriteTokens += entry.message.usage.cache_creation_input_tokens || 0;
+          const u = entry.message.usage;
+          inputTokens += u.input_tokens || 0;
+          outputTokens += u.output_tokens || 0;
+          cacheReadTokens += u.cache_read_input_tokens || 0;
+          cacheWriteTokens += u.cache_creation_input_tokens || 0;
           if (entry.message.model) model = entry.message.model;
+          lastContextSize = (u.input_tokens || 0) + (u.cache_read_input_tokens || 0) + (u.cache_creation_input_tokens || 0);
+          if (Array.isArray(entry.message.content)) {
+            for (const block of entry.message.content) {
+              if (block.type === 'tool_use') {
+                toolCounts[block.name] = (toolCounts[block.name] || 0) + 1;
+              }
+            }
+          }
+        }
+        if (entry.gitBranch && entry.gitBranch !== 'HEAD') {
+          branches.add(entry.gitBranch);
         }
       } catch {}
     }
-    return { outputTokens, cacheWriteTokens, model };
+    const maxCtx = CONTEXT_WINDOW[model] || DEFAULT_CONTEXT_WINDOW;
+    const contextPct = lastContextSize > 0 ? Math.round(lastContextSize / maxCtx * 100) : 0;
+    const gitBranch = branches.size > 0 ? Array.from(branches).join(',') : null;
+    return { inputTokens, outputTokens, cacheReadTokens, cacheWriteTokens, model, lastContextSize, contextPct, gitBranch, toolCounts };
   } catch {
     return null;
   }
@@ -141,24 +172,29 @@ async function main() {
   let cacheReadTokens = 0;
   let cacheWriteTokens = 0;
   let model = null;
+  let lastContextSize = 0;
+  let contextPct = 0;
+  let gitBranch = null;
+  let toolCounts = {};
 
-  // Her zaman transcript'ten model ve cache_write al
+  // Transcript her zaman birincil kaynak — Stop hook usage'ı güvenilmez (input hep 0)
   const fromTranscript = sumTokensFromTranscript(transcriptPath);
   if (fromTranscript) {
+    inputTokens = fromTranscript.inputTokens;
+    outputTokens = fromTranscript.outputTokens;
+    cacheReadTokens = fromTranscript.cacheReadTokens;
     cacheWriteTokens = fromTranscript.cacheWriteTokens;
     model = fromTranscript.model;
-  }
-
-  if (usage) {
+    lastContextSize = fromTranscript.lastContextSize;
+    contextPct = fromTranscript.contextPct;
+    gitBranch = fromTranscript.gitBranch;
+    toolCounts = fromTranscript.toolCounts;
+  } else if (usage) {
+    // Transcript okunamazsa Stop hook usage'ına düş
     inputTokens = usage.input_tokens || 0;
     outputTokens = usage.output_tokens || 0;
     cacheReadTokens = usage.cache_read_input_tokens || 0;
-    cacheWriteTokens = usage.cache_creation_input_tokens || cacheWriteTokens;
-  } else {
-    // Fallback: transcript'ten output_tokens topla
-    if (fromTranscript) {
-      outputTokens = fromTranscript.outputTokens;
-    }
+    cacheWriteTokens = usage.cache_creation_input_tokens || 0;
   }
 
   const project = extractProject(transcriptPath);
@@ -192,14 +228,18 @@ async function main() {
         cache_read_tokens: isLast ? cacheReadTokens : 0,
         cache_write_tokens: isLast ? cacheWriteTokens : 0,
         total_tokens: (isLast ? inputTokens : 0) + stageOutput,
+        last_context_size: isLast ? lastContextSize : 0,
+        context_pct: isLast ? contextPct : 0,
+        git_branch: gitBranch,
+        tools: isLast ? toolCounts : {},
       });
     }
 
     upsertLog(logEntries);
     removeHistoryEntries(transcriptPath);
   } else {
-    // Fallback: tek kayıt (history yoksa)
-    const stage = readStage();
+    // Fallback: tek kayıt (history yoksa) — stage bilinmiyor, current-stage.txt stale olabilir
+    const stage = 'free-dev';
     const totalTokens = inputTokens + outputTokens;
 
     upsertLog([{
@@ -215,6 +255,10 @@ async function main() {
       cache_read_tokens: cacheReadTokens,
       cache_write_tokens: cacheWriteTokens,
       total_tokens: totalTokens,
+      last_context_size: lastContextSize,
+      context_pct: contextPct,
+      git_branch: gitBranch,
+      tools: toolCounts,
     }]);
   }
 }
