@@ -21,7 +21,7 @@ Uses Claude Code's hook system:
 ## Installation
 
 ```bash
-git clone https://github.com/YOUR_USERNAME/claude-usage-tracker.git
+git clone https://github.com/ctamyildirim/claude-usage-tracker.git
 cd claude-usage-tracker
 bash install.sh
 ```
