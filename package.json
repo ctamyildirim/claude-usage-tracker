@@ -1,0 +1,31 @@
+{
+  "name": "claude-usage-tracker",
+  "version": "1.0.0",
+  "description": "Token usage tracking and cost analytics for Claude Code sessions",
+  "author": "Cihan Tamyildirim",
+  "license": "MIT",
+  "keywords": [
+    "claude",
+    "claude-code",
+    "token-usage",
+    "cost-tracking",
+    "analytics",
+    "hooks"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/ctamyildirim/claude-usage-tracker.git"
+  },
+  "homepage": "https://github.com/ctamyildirim/claude-usage-tracker",
+  "bugs": {
+    "url": "https://github.com/ctamyildirim/claude-usage-tracker/issues"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "files": [
+    "hooks/",
+    "install.sh",
+    "settings.example.json"
+  ]
+}

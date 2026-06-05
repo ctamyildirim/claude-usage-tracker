@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// PostToolUse hook: speckit skill tetiklendiğinde token snapshot alır, stage-history.jsonl'a yazar
+// PostToolUse hook: takes a token snapshot when a speckit skill is invoked, writes to stage-history.jsonl
 
 const fs = require('fs');
 const os = require('os');

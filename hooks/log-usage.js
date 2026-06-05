@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Stop hook: session bitişinde token kullanımını ~/.claude/usage-log.jsonl'a kaydeder
+// Stop hook: logs token usage to ~/.claude/usage-log.jsonl when a session ends
 
 const fs = require('fs');
 const os = require('os');
@@ -14,10 +14,10 @@ const HISTORY_FILE = path.join(HOME, '.claude', 'stage-history.jsonl');
 function extractProject(transcriptPath) {
   if (!transcriptPath) return 'unknown';
   // Format: .../projects/C--Users-Caretta-Desktop-Projects-Caps/...
-  // "Projects-" segmentini bul, sonrasını al
+  // Find the "Projects-" segment and extract the project name
   const match = transcriptPath.replace(/\\/g, '/').match(/Projects-([^/]+)/i);
   if (match) return match[1];
-  // Alternatif: projects/ klasörü içindeki segment
+  // Alternative: segment inside the projects/ directory
   const seg = transcriptPath.replace(/\\/g, '/').match(/projects\/[^/]+-([^/-]+)/);
   if (seg) return seg[1];
   return 'unknown';
@@ -99,7 +99,7 @@ function readHistory(transcriptPath) {
         }
       } catch {}
     }
-    // Zaman sırasına göre sırala
+    // Sort by timestamp
     return result.sort((a, b) => new Date(a.timestamp) - new Date(b.timestamp));
   } catch {
     return [];
@@ -160,7 +160,7 @@ async function main() {
   try {
     data = JSON.parse(rawData);
   } catch {
-    // stdin parse edilemedi, boş devam
+    // Failed to parse stdin, continue with empty data
   }
 
   const sessionId = data.session_id || 'unknown';
@@ -177,7 +177,7 @@ async function main() {
   let gitBranch = null;
   let toolCounts = {};
 
-  // Transcript her zaman birincil kaynak — Stop hook usage'ı güvenilmez (input hep 0)
+  // Transcript is always the primary source — Stop hook usage data is unreliable (input is always 0)
   const fromTranscript = sumTokensFromTranscript(transcriptPath);
   if (fromTranscript) {
     inputTokens = fromTranscript.inputTokens;
@@ -190,7 +190,7 @@ async function main() {
     gitBranch = fromTranscript.gitBranch;
     toolCounts = fromTranscript.toolCounts;
   } else if (usage) {
-    // Transcript okunamazsa Stop hook usage'ına düş
+    // Fall back to Stop hook usage data if transcript is unreadable
     inputTokens = usage.input_tokens || 0;
     outputTokens = usage.output_tokens || 0;
     cacheReadTokens = usage.cache_read_input_tokens || 0;
@@ -201,11 +201,11 @@ async function main() {
   const user = os.userInfo().username;
   const now = new Date();
 
-  // Stage history kontrol
+  // Check stage history
   const history = transcriptPath ? readHistory(transcriptPath) : [];
 
   if (history.length > 0) {
-    // Multi-stage: her stage için output_tokens diff'i hesapla
+    // Multi-stage: calculate output_tokens diff for each stage
     const logEntries = [];
     for (let i = 0; i < history.length; i++) {
       const h = history[i];
@@ -238,7 +238,7 @@ async function main() {
     upsertLog(logEntries);
     removeHistoryEntries(transcriptPath);
   } else {
-    // Fallback: tek kayıt (history yoksa) — stage bilinmiyor, current-stage.txt stale olabilir
+    // Fallback: single entry (no history) — stage unknown, current-stage.txt may be stale
     const stage = 'free-dev';
     const totalTokens = inputTokens + outputTokens;
 
@@ -264,7 +264,7 @@ async function main() {
 }
 
 main().catch((err) => {
-  // Hook hataları sessizce logla, Claude Code akışını bozma
+  // Log hook errors silently, never disrupt Claude Code workflow
   try {
     fs.appendFileSync(
       path.join(HOME, '.claude', 'hooks-error.log'),

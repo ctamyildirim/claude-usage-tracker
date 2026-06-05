@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Kullanım: node ~/.claude/hooks/report.js [--days N] [--stage X] [--project Y]
+// Usage: node ~/.claude/hooks/report.js [--days N] [--stage X] [--project Y]
 
 const fs = require('fs');
 const os = require('os');
@@ -8,7 +8,7 @@ const path = require('path');
 const HOME = os.homedir();
 const LOG_FILE = path.join(HOME, '.claude', 'usage-log.jsonl');
 
-// --- ANSI renk kodları ---
+// --- ANSI color codes ---
 const C = {
   reset:   '\x1b[0m',
   bold:    '\x1b[1m',
@@ -26,7 +26,7 @@ const b = (s) => `${C.bold}${s}${C.reset}`;
 const dim = (s) => `${C.dim}${s}${C.reset}`;
 const c = (color, s) => `${C[color]}${s}${C.reset}`;
 
-// --- Fiyat tablosu ($ / 1M token) ---
+// --- Pricing table ($ / 1M tokens) ---
 const PRICING = {
   'claude-opus-4-6':           { input: 15.00, output: 75.00, cacheRead: 1.50,  cacheWrite: 18.75 },
   'claude-sonnet-4-6':         { input:  3.00, output: 15.00, cacheRead: 0.30,  cacheWrite:  3.75 },
@@ -62,10 +62,10 @@ function fmtNum(n) {
 }
 
 function fmt(n) {
-  return n.toLocaleString('tr-TR');
+  return n.toLocaleString('en-US');
 }
 
-// --- Bar chart (▓ karakterleri) ---
+// --- Bar chart ---
 function bar(value, max, width = 20) {
   const filled = max > 0 ? Math.round((value / max) * width) : 0;
   return c('cyan', '▓'.repeat(filled)) + c('gray', '░'.repeat(width - filled));
@@ -77,12 +77,12 @@ function ctxBar(pct, width = 10) {
   return c(color, '█'.repeat(filled)) + c('gray', '░'.repeat(width - filled));
 }
 
-// --- Section başlığı ---
+// --- Section header ---
 function section(title) {
   console.log(`\n${b(c('cyan', '●'))} ${b(title)}`);
 }
 
-// --- CLI arg parse ---
+// --- CLI argument parsing ---
 const args = process.argv.slice(2);
 let filterDays = 30;
 let filterStage = null;
@@ -94,7 +94,7 @@ for (let i = 0; i < args.length; i++) {
   else if (args[i] === '--project' && args[i + 1]) filterProject = args[++i];
 }
 
-// --- Log oku ---
+// --- Read log ---
 function readEntries() {
   try {
     const content = fs.readFileSync(LOG_FILE, 'utf8');
@@ -113,7 +113,7 @@ function readEntries() {
   } catch { return []; }
 }
 
-// --- Filtrele ---
+// --- Filter entries ---
 function filterEntries(entries) {
   const cutoff = new Date();
   cutoff.setDate(cutoff.getDate() - filterDays);
@@ -125,9 +125,9 @@ function filterEntries(entries) {
   });
 }
 
-// --- Tablo ---
+// --- Table ---
 function printTable(headers, rows, rightAlign = []) {
-  // ANSI kodlarını sayım dışı bırak
+  // Exclude ANSI codes from width calculation
   const visLen = (s) => String(s).replace(/\x1b\[[0-9;]*m/g, '').length;
 
   const widths = headers.map((h, i) =>
@@ -151,32 +151,32 @@ function printTable(headers, rows, rightAlign = []) {
   console.log(line('└', '┴', '┘'));
 }
 
-// --- Rapor ---
+// --- Report ---
 function main() {
   const all = readEntries();
 
   if (all.length === 0) {
-    console.log(c('yellow', '⚠ Henüz kayıt yok. Bir session tamamlandığında log-usage.js otomatik kayıt yapar.'));
+    console.log(c('yellow', '⚠ No records yet. log-usage.js will automatically log data when a session ends.'));
     return;
   }
 
   const entries = filterEntries(all);
 
   const filterDesc = [
-    `Son ${filterDays} gün`,
+    `Last ${filterDays} days`,
     filterStage ? `stage: ${filterStage}` : null,
-    filterProject ? `proje: ${filterProject}` : null,
+    filterProject ? `project: ${filterProject}` : null,
   ].filter(Boolean).join(', ');
 
   console.log('');
-  console.log(b(c('white', `╔══ Claude Code Kullanım Raporu ══ ${dim(filterDesc)} ══╗`)));
+  console.log(b(c('white', `╔══ Claude Code Usage Report ══ ${dim(filterDesc)} ══╗`)));
 
   if (entries.length === 0) {
-    console.log(c('yellow', '  Filtre kriterlerine uyan kayıt bulunamadı.'));
+    console.log(c('yellow', '  No records matching the filter criteria.'));
     return;
   }
 
-  // --- Stage bazlı ---
+  // --- By stage ---
   const byStage = {};
   for (const e of entries) {
     if (!byStage[e.stage]) byStage[e.stage] = { input: 0, output: 0, total: 0, cost: 0 };
@@ -187,7 +187,7 @@ function main() {
   }
   const maxStageTotal = Math.max(...Object.values(byStage).map((d) => d.total));
 
-  section('STAGE BAZLI');
+  section('BY STAGE');
   const stageRows = Object.entries(byStage)
     .sort((a, b) => b[1].total - a[1].total)
     .map(([stage, d]) => [
@@ -196,9 +196,9 @@ function main() {
       `${bar(d.total, maxStageTotal, 12)} ${fmtNum(d.total)}`,
       fmtCost(d.cost),
     ]);
-  printTable(['Stage', 'Output', 'Toplam', 'Maliyet'], stageRows, [1, 3]);
+  printTable(['Stage', 'Output', 'Total', 'Cost'], stageRows, [1, 3]);
 
-  // --- Proje bazlı ---
+  // --- By project ---
   const byProject = {};
   for (const e of entries) {
     if (!byProject[e.project]) byProject[e.project] = { total: 0, sessions: 0, cost: 0 };
@@ -208,7 +208,7 @@ function main() {
   }
   const maxProjTotal = Math.max(...Object.values(byProject).map((d) => d.total));
 
-  section('PROJE BAZLI');
+  section('BY PROJECT');
   const projRows = Object.entries(byProject)
     .sort((a, b) => b[1].total - a[1].total)
     .map(([proj, d]) => [
@@ -217,9 +217,10 @@ function main() {
       String(d.sessions),
       fmtCost(d.cost),
     ]);
-  printTable(['Proje', 'Toplam', 'Sess', 'Maliyet'], projRows, [2, 3]);
+  printTable(['Project', 'Total', 'Sess', 'Cost'], projRows, [2, 3]);
 
   // --- Trend ---
+
   const last7 = new Date();
   last7.setDate(last7.getDate() - 7);
   const trendEntries = all.filter((e) => new Date(e.timestamp) >= last7);
@@ -233,16 +234,16 @@ function main() {
 
   if (trendData.length > 0) {
     const maxTrend = Math.max(...trendData.map(([, d]) => d.total));
-    section('SON 7 GÜNLÜK TREND');
+    section('7-DAY TREND');
     const trendRows = trendData.map(([date, d]) => [
       c('gray', date),
       `${bar(d.total, maxTrend, 14)} ${fmtNum(d.total)}`,
       fmtCost(d.cost),
     ]);
-    printTable(['Tarih', 'Token', 'Maliyet'], trendRows, [2]);
+    printTable(['Date', 'Tokens', 'Cost'], trendRows, [2]);
   }
 
-  // --- Session bazlı ---
+  // --- By session ---
   const bySess = new Map();
   for (const e of entries) {
     if (!bySess.has(e.session_id)) {
@@ -257,14 +258,14 @@ function main() {
     if (new Date(e.timestamp) > new Date(s.ts)) s.ts = e.timestamp;
   }
 
-  section('SESSION BAZLI DETAY');
+  section('SESSION DETAILS');
   const sessList = Array.from(bySess.entries())
     .sort((a, b) => new Date(a[1].ts) - new Date(b[1].ts));
 
   const visLen = (s) => String(s).replace(/\x1b\[[0-9;]*m/g, '').length;
   const maxProj = Math.max(...sessList.map(([, s]) => s.project.length));
 
-  console.log(c('gray', `  ${'ID'.padEnd(8)}  ${'Tarih'.padEnd(10)}  ${'Proje'.padEnd(maxProj)}  ${'Stage'.padEnd(9)} ${'Token'.padStart(6)}  ${'Ctx'.padEnd(10)}  $`));
+  console.log(c('gray', `  ${'ID'.padEnd(8)}  ${'Date'.padEnd(10)}  ${'Project'.padEnd(maxProj)}  ${'Stage'.padEnd(9)} ${'Tokens'.padStart(6)}  ${'Ctx'.padEnd(10)}  $`));
   console.log(c('gray', '  ' + '─'.repeat(65 + maxProj)));
 
   for (const [id, s] of sessList) {
@@ -283,7 +284,7 @@ function main() {
     }
   }
 
-  // --- Model bazlı ---
+  // --- By model ---
   const byModel = {};
   for (const e of entries) {
     const m = e.model || 'unknown';
@@ -293,11 +294,11 @@ function main() {
     byModel[m].cost     += calcCost(e);
   }
 
-  section('MODEL BAZLI');
+  section('BY MODEL');
   const modelRows = Object.entries(byModel)
     .sort((a, b) => b[1].cost - a[1].cost)
     .map(([m, d]) => [c('cyan', m), fmtNum(d.total), String(d.sessions), fmtCost(d.cost)]);
-  printTable(['Model', 'Token', 'Session', 'Maliyet'], modelRows, [1, 2, 3]);
+  printTable(['Model', 'Tokens', 'Sessions', 'Cost'], modelRows, [1, 2, 3]);
 
   // --- Tool profiling ---
   const allTools = {};
@@ -310,7 +311,7 @@ function main() {
   }
   if (Object.keys(allTools).length > 0) {
     const maxTool = Math.max(...Object.values(allTools));
-    section('TOOL KULLANIMI');
+    section('TOOL USAGE');
     const sorted = Object.entries(allTools).sort((a, b) => b[1] - a[1]);
     for (const [tool, count] of sorted) {
       const label = (tool).padEnd(18);
@@ -318,7 +319,7 @@ function main() {
     }
   }
 
-  // --- Genel özet ---
+  // --- Summary ---
   const grandTotal      = entries.reduce((s, e) => s + e.total_tokens, 0);
   const grandInput      = entries.reduce((s, e) => s + (e.input_tokens || 0), 0);
   const grandOutput     = entries.reduce((s, e) => s + (e.output_tokens || 0), 0);
@@ -326,14 +327,14 @@ function main() {
   const grandCacheWrite = entries.reduce((s, e) => s + (e.cache_write_tokens || 0), 0);
   const grandCost       = entries.reduce((s, e) => s + calcCost(e), 0);
 
-  section('ÖZET');
+  section('SUMMARY');
   console.log(`  ${dim('Input:        ')} ${fmtNum(grandInput).padStart(8)}   ${dim('(' + fmt(grandInput) + ')')}`);
   console.log(`  ${dim('Output:       ')} ${fmtNum(grandOutput).padStart(8)}   ${dim('(' + fmt(grandOutput) + ')')}`);
   console.log(`  ${dim('Cache Read:   ')} ${fmtNum(grandCacheRead).padStart(8)}   ${dim('(' + fmt(grandCacheRead) + ')')}`);
   console.log(`  ${dim('Cache Write:  ')} ${fmtNum(grandCacheWrite).padStart(8)}   ${dim('(' + fmt(grandCacheWrite) + ')')}`);
   console.log(`  ${c('gray', '─'.repeat(40))}`);
-  console.log(`  ${b('Toplam Token: ')} ${b(fmtNum(grandTotal).padStart(8))}   ${dim(bySess.size + ' session')}`);
-  console.log(`  ${b('TAHMİNİ MALİYET: ')} ${b(fmtCost(grandCost))}`);
+  console.log(`  ${b('Total Tokens: ')} ${b(fmtNum(grandTotal).padStart(8))}   ${dim(bySess.size + ' sessions')}`);
+  console.log(`  ${b('ESTIMATED COST: ')} ${b(fmtCost(grandCost))}`);
   console.log('');
 }
 
