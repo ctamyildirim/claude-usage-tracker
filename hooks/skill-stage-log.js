@@ -55,15 +55,19 @@ function sumOutputTokens(transcriptPath) {
   try {
     const content = fs.readFileSync(transcriptPath, 'utf8');
     const lines = content.split('\n').filter(Boolean);
-    let total = 0;
+    // Deduplicate by message.id — must match log-usage.js logic
+    const byMsgId = new Map();
     for (const line of lines) {
       try {
         const entry = JSON.parse(line);
         if (entry.type === 'assistant' && entry.message?.usage?.output_tokens) {
-          total += entry.message.usage.output_tokens;
+          const mid = entry.message.id || `_anon_${byMsgId.size}`;
+          byMsgId.set(mid, entry.message.usage.output_tokens);
         }
       } catch {}
     }
+    let total = 0;
+    for (const tokens of byMsgId.values()) total += tokens;
     return total;
   } catch {
     return 0;
