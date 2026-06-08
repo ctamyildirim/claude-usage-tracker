@@ -31,12 +31,12 @@ function findLatestTranscript() {
   try {
     const projects = fs.readdirSync(projectsDir);
     for (const proj of projects) {
-      const txDir = path.join(projectsDir, proj, 'transcripts');
+      const projDir = path.join(projectsDir, proj);
       try {
-        const files = fs.readdirSync(txDir);
+        const files = fs.readdirSync(projDir);
         for (const f of files) {
           if (!f.endsWith('.jsonl')) continue;
-          const fp = path.join(txDir, f);
+          const fp = path.join(projDir, f);
           try {
             const stat = fs.statSync(fp);
             candidates.push({ path: fp, mtime: stat.mtimeMs });

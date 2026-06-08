@@ -45,37 +45,44 @@ function sumTokensFromTranscript(transcriptPath) {
   try {
     const content = fs.readFileSync(transcriptPath, 'utf8');
     const lines = content.split('\n').filter(Boolean);
-    let inputTokens = 0;
-    let outputTokens = 0;
-    let cacheReadTokens = 0;
-    let cacheWriteTokens = 0;
     let model = null;
     let lastContextSize = 0;
     const branches = new Set();
     const toolCounts = {};
+    // Deduplicate by message.id — keep last entry per ID (highest token counts)
+    const byMsgId = new Map();
     for (const line of lines) {
       try {
         const entry = JSON.parse(line);
         if (entry.type === 'assistant' && entry.message?.usage) {
-          const u = entry.message.usage;
-          inputTokens += u.input_tokens || 0;
-          outputTokens += u.output_tokens || 0;
-          cacheReadTokens += u.cache_read_input_tokens || 0;
-          cacheWriteTokens += u.cache_creation_input_tokens || 0;
+          const mid = entry.message.id || `_anon_${byMsgId.size}`;
+          byMsgId.set(mid, entry);
           if (entry.message.model) model = entry.message.model;
-          lastContextSize = (u.input_tokens || 0) + (u.cache_read_input_tokens || 0) + (u.cache_creation_input_tokens || 0);
-          if (Array.isArray(entry.message.content)) {
-            for (const block of entry.message.content) {
-              if (block.type === 'tool_use') {
-                toolCounts[block.name] = (toolCounts[block.name] || 0) + 1;
-              }
-            }
-          }
         }
         if (entry.gitBranch && entry.gitBranch !== 'HEAD') {
           branches.add(entry.gitBranch);
         }
       } catch {}
+    }
+    // Sum tokens from deduplicated messages
+    let inputTokens = 0;
+    let outputTokens = 0;
+    let cacheReadTokens = 0;
+    let cacheWriteTokens = 0;
+    for (const entry of byMsgId.values()) {
+      const u = entry.message.usage;
+      inputTokens += u.input_tokens || 0;
+      outputTokens += u.output_tokens || 0;
+      cacheReadTokens += u.cache_read_input_tokens || 0;
+      cacheWriteTokens += u.cache_creation_input_tokens || 0;
+      lastContextSize = (u.input_tokens || 0) + (u.cache_read_input_tokens || 0) + (u.cache_creation_input_tokens || 0);
+      if (Array.isArray(entry.message.content)) {
+        for (const block of entry.message.content) {
+          if (block.type === 'tool_use') {
+            toolCounts[block.name] = (toolCounts[block.name] || 0) + 1;
+          }
+        }
+      }
     }
     const maxCtx = CONTEXT_WINDOW[model] || DEFAULT_CONTEXT_WINDOW;
     const contextPct = lastContextSize > 0 ? Math.round(lastContextSize / maxCtx * 100) : 0;
@@ -86,7 +93,10 @@ function sumTokensFromTranscript(transcriptPath) {
   }
 }
 
+function normPath(p) { return p ? p.replace(/\\/g, '/') : ''; }
+
 function readHistory(transcriptPath) {
+  const normTarget = normPath(transcriptPath);
   try {
     const content = fs.readFileSync(HISTORY_FILE, 'utf8');
     const lines = content.split('\n').filter(Boolean);
@@ -94,7 +104,7 @@ function readHistory(transcriptPath) {
     for (const line of lines) {
       try {
         const entry = JSON.parse(line);
-        if (entry.transcript_path === transcriptPath) {
+        if (normPath(entry.transcript_path) === normTarget) {
           result.push(entry);
         }
       } catch {}
@@ -107,13 +117,14 @@ function readHistory(transcriptPath) {
 }
 
 function removeHistoryEntries(transcriptPath) {
+  const normTarget = normPath(transcriptPath);
   try {
     const content = fs.readFileSync(HISTORY_FILE, 'utf8');
     const lines = content.split('\n').filter(Boolean);
     const remaining = lines.filter((line) => {
       try {
         const entry = JSON.parse(line);
-        return entry.transcript_path !== transcriptPath;
+        return normPath(entry.transcript_path) !== normTarget;
       } catch {
         return true;
       }
